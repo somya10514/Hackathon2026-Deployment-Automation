@@ -1,0 +1,25 @@
+{
+  "name": "sales-marts-dbt",
+  "component_type": "dbt-models",
+  "description": "Sales marts dbt project on BigQuery (invented example)",
+  "owner": "analytics-engineering",
+  "deploy": {
+    "adapter": "github_actions_dry_run",
+    "repo": "example-org/example-gcp-pipelines",
+    "ref": "main",
+    "workflow": "cd-dbt.yml",
+    "inputs": {
+      "project": "sales_marts"
+    }
+  },
+  "readiness": {
+    "required_config_keys": [
+      "app",
+      "target",
+      "dependencies"
+    ],
+    "approved_dependencies": [
+      "dbt-bigquery"
+    ]
+  }
+}

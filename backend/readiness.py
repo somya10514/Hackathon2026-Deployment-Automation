@@ -3,13 +3,14 @@
 Returns every check with pass/fail. Failed checks are either:
   - blocking: cannot be overridden (the deployment could not work), or
   - overridable: a human may review the exception and decide to continue.
+Rules (required config keys, approved dependencies) come from the component's manifest.
 """
 import json
 
-from config import APPROVED_DEPS_FILE, ENV_ORDER, VERSIONS_DIR
+import manifests
+from adapters import ADAPTERS
+from config import COMPONENTS_DIR, ENV_ORDER
 from deploy import get_state
-
-REQUIRED_CONFIG_KEYS = ["app", "log_level", "timeout_seconds", "dependencies"]
 
 
 def readiness_check(request):
@@ -18,7 +19,16 @@ def readiness_check(request):
     def add(name, passed, detail, blocking=False):
         checks.append({"name": name, "passed": passed, "detail": detail, "blocking": blocking})
 
-    version, to_env, from_env = request["version"], request["to_env"], request["from_env"]
+    app, version = request["app"], request["version"]
+    to_env, from_env = request["to_env"], request["from_env"]
+
+    known = manifests.exists(app)
+    add("Component registered", known, app if known else f"No manifest for '{app}' in apps/", True)
+    manifest = manifests.get(app) if known else None
+    if manifest:
+        adapter = manifest.get("deploy", {}).get("adapter", "local_simulation")
+        add("Deploy adapter available", adapter in ADAPTERS, adapter if adapter in ADAPTERS
+            else f"Unknown adapter '{adapter}'", True)
 
     # 1. Target environment and promotion order
     env_ok = to_env in ENV_ORDER
@@ -30,7 +40,7 @@ def readiness_check(request):
             f"{from_env} -> {to_env}" if order_ok else
             f"Cannot go from '{from_env}' to '{to_env}' (must come from '{expected_from}')", True)
         if order_ok and from_env != "build":
-            src = get_state(from_env)
+            src = get_state(from_env, app)
             there = src["current_version"] == version
             add("Version running in source environment", there,
                 f"{version} is running in {from_env}" if there else
@@ -40,11 +50,12 @@ def readiness_check(request):
                     "Passed validation" if src["validated"] else
                     f"{version} has not passed validation in {from_env}")
 
-    # 2. Version and configuration
-    vdir = VERSIONS_DIR / version
+    # 2. Version and configuration (rules come from the manifest)
+    vdir = COMPONENTS_DIR / app / "versions" / version
     exists = vdir.exists()
     add("Version exists", exists, version if exists else f"Version {version} does not exist", True)
-    if exists:
+    if exists and manifest:
+        rules = manifest.get("readiness", {})
         cfg = None
         try:
             cfg = json.loads((vdir / "config.json").read_text())
@@ -52,17 +63,15 @@ def readiness_check(request):
         except (OSError, json.JSONDecodeError) as e:
             add("Config readable", False, f"config.json is missing or invalid: {e}", True)
         if cfg is not None:
-            missing = [k for k in REQUIRED_CONFIG_KEYS if k not in cfg]
+            missing = [k for k in rules.get("required_config_keys", []) if k not in cfg]
             add("Config has required keys", not missing,
                 "All required keys present" if not missing else f"Missing keys: {', '.join(missing)}")
-            try:
-                approved = json.loads(APPROVED_DEPS_FILE.read_text())
+            approved = rules.get("approved_dependencies")
+            if approved is not None:
                 bad = [d for d in cfg.get("dependencies", []) if d not in approved]
                 add("Dependencies approved", not bad,
                     "All dependencies are on the approved list" if not bad else
                     f"Unapproved dependencies: {', '.join(bad)}")
-            except (OSError, json.JSONDecodeError) as e:
-                add("Dependencies approved", False, f"Approved list unreadable: {e}", True)
 
     # 3. Upstream test results
     results = request.get("test_results") or {}

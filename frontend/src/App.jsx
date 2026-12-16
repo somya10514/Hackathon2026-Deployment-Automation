@@ -9,7 +9,7 @@ import Pipeline from './components/Pipeline'
 
 export default function App() {
   const [tab, setTab] = useState('pipeline')
-  const [envs, setEnvs] = useState([])
+  const [pipeline, setPipeline] = useState([])
   const [deployments, setDeployments] = useState([])
   const [openId, setOpenId] = useState(null)
   const [approver, setApprover] = useState('boss')
@@ -19,8 +19,8 @@ export default function App() {
 
   const refresh = useCallback(async () => {
     try {
-      const [e, d] = await Promise.all([api.environments(), api.deployments()])
-      setEnvs(e); setDeployments(d); setTick((t) => t + 1)
+      const [p, d] = await Promise.all([api.pipeline(), api.deployments()])
+      setPipeline(p); setDeployments(d); setTick((t) => t + 1)
     } catch (err) { setError('Cannot reach the API. Is the backend running? ' + err.message) }
   }, [])
 
@@ -85,13 +85,13 @@ export default function App() {
         <div className="progress" key={d.id}>
           <span className="spinner" />
           <span>
-            #{d.id} {d.version} &rarr; {d.to_env.toUpperCase()}:{' '}
+            #{d.id} {d.app} {d.version} &rarr; {d.to_env.toUpperCase()}:{' '}
             <strong>{d.status === 'DEPLOYING' ? 'Deployment Agent is deploying...' : 'Validation Agent is running checks...'}</strong>
           </span>
         </div>
       ))}
 
-      {tab === 'pipeline' && <Pipeline envs={envs} />}
+      {tab === 'pipeline' && <Pipeline pipeline={pipeline} />}
       {tab === 'approvals' && <Approvals deployments={deployments} onAct={act} busy={busy} />}
       {tab === 'new' && (
         <NewDeployment busy={busy} setBusy={setBusy} setError={setError}

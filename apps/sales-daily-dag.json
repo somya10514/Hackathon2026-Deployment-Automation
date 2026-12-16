@@ -1,0 +1,27 @@
+{
+  "name": "sales-daily-dag",
+  "component_type": "airflow-dag",
+  "description": "Daily sales load DAG on Cloud Composer (invented example)",
+  "owner": "sales-data-engineering",
+  "deploy": {
+    "adapter": "github_actions_dry_run",
+    "repo": "example-org/example-gcp-pipelines",
+    "ref": "main",
+    "workflow": "cd-dag.yml",
+    "inputs": {
+      "dag": "sales_daily"
+    }
+  },
+  "readiness": {
+    "required_config_keys": [
+      "app",
+      "schedule",
+      "retries",
+      "dependencies"
+    ],
+    "approved_dependencies": [
+      "apache-airflow-providers-google",
+      "pandas"
+    ]
+  }
+}

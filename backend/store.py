@@ -12,7 +12,8 @@ from config import DB_PATH
 JSON_FIELDS = ("config_changes", "dependencies", "test_results", "readiness", "validation")
 # Columns added after the first version; added automatically to older databases.
 EXTRA_COLUMNS = {
-    "deployments": ["deployment_summary TEXT", "readiness TEXT", "validation TEXT"],
+    "deployments": ["deployment_summary TEXT", "readiness TEXT", "validation TEXT",
+                    "component_type TEXT"],
     "events": ["detail TEXT"],
 }
 
@@ -60,16 +61,16 @@ def _row(r):
 
 
 def create_request(app, version, from_env, to_env, config_changes=None,
-                   dependencies=None, test_results=None):
+                   dependencies=None, test_results=None, component_type=None):
     now = _now()
     with _conn() as c:
         cur = c.execute(
             """INSERT INTO deployments (app, version, from_env, to_env, config_changes,
-               dependencies, test_results, status, created_at, updated_at)
-               VALUES (?,?,?,?,?,?,?,?,?,?)""",
+               dependencies, test_results, status, created_at, updated_at, component_type)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
             (app, version, from_env, to_env, json.dumps(config_changes or []),
              json.dumps(dependencies or []), json.dumps(test_results or {}),
-             "REQUESTED", now, now))
+             "REQUESTED", now, now, component_type))
         dep_id = cur.lastrowid
     add_event(dep_id, "REQUESTED", "Deployment requested", "Requester")
     return dep_id

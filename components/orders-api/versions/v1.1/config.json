@@ -1,0 +1,9 @@
+{
+  "app": "orders-api",
+  "log_level": "DEBUG",
+  "timeout_seconds": 60,
+  "dependencies": [
+    "flask",
+    "requests"
+  ]
+}

@@ -5,11 +5,12 @@ Each stage is handled by a named agent. A human must approve before deploy, may 
 readiness exceptions, and must approve any rollback.
 """
 import llm
+import manifests
 import store
-from deploy import deploy, get_state, set_validated
+from adapters import get_adapter
+from deploy import get_state, set_validated
 from readiness import readiness_check
 from report import write_report
-from rollback import rollback
 from validation import smoke_test
 
 READINESS = "Readiness Agent"
@@ -32,8 +33,9 @@ def _require(dep, *allowed):
 # ---- Stage 1: readiness ----
 def submit(app, version, from_env, to_env, config_changes=None,
            dependencies=None, test_results=None):
-    dep_id = store.create_request(app, version, from_env, to_env,
-                                  config_changes, dependencies, test_results)
+    component_type = manifests.get(app)["component_type"] if manifests.exists(app) else None
+    dep_id = store.create_request(app, version, from_env, to_env, config_changes,
+                                  dependencies, test_results, component_type)
     dep = store.get(dep_id)
 
     result = readiness_check(dep)
@@ -78,8 +80,10 @@ def _request_approval(dep_id, overrides=None):
     dep = store.get(dep_id)
     history = [d for d in store.list_all() if d["app"] == dep["app"] and d["id"] != dep_id]
     risk = llm.assess_risk(dep, history, overrides)
-    current = get_state(dep["to_env"])["current_version"] if dep["to_env"] else None
-    summary = llm.approval_summary(dep, risk, current, overrides)
+    current = get_state(dep["to_env"], dep["app"])["current_version"]
+    plan = get_adapter(manifests.get(dep["app"])).plan(manifests.get(dep["app"]), dep["to_env"],
+                                                       dep["version"])
+    summary = llm.approval_summary(dep, risk, current, overrides, plan)
     store.set_status(dep_id, "AWAITING_APPROVAL",
                      f"Approval requested. {risk['risk_level']} risk.", APPROVAL,
                      detail={"summary": summary},
@@ -114,16 +118,17 @@ def execute_deployment(dep_id):
     dep = store.get(dep_id)
     try:
         log = []
-        deploy(dep["to_env"], dep["version"], log)
+        manifest = manifests.get(dep["app"])
+        get_adapter(manifest).deploy(manifest, dep["to_env"], dep["version"], log)
         store.add_event(dep_id, "DEPLOYING", "Deployment steps completed", DEPLOYER, {"log": log})
 
-        store.set_status(dep_id, "VALIDATING", "Running smoke and stability checks", VALIDATOR)
-        result = smoke_test(dep["to_env"])
+        store.set_status(dep_id, "VALIDATING", "Running post-deployment checks", VALIDATOR)
+        result = smoke_test(dep["to_env"], dep["app"])
         store.update(dep_id, validation=result)
         summary = llm.validation_summary(dep, result)
 
         if result["passed"]:
-            set_validated(dep["to_env"], True)
+            set_validated(dep["to_env"], dep["app"], True)
             store.set_status(dep_id, "SUCCESS", summary, VALIDATOR, detail={"checks": result["checks"]})
             close(dep_id)
         else:
@@ -145,13 +150,16 @@ def run_deployment(dep_id):
 def approve_rollback(dep_id, approver, comment=""):
     dep = store.get(dep_id)
     _require(dep, "ROLLBACK_PROPOSED")
-    rollback(dep["to_env"])
-    result = smoke_test(dep["to_env"])
+    manifest = manifests.get(dep["app"])
+    log = []
+    get_adapter(manifest).rollback(manifest, dep["to_env"], log)
+    result = smoke_test(dep["to_env"], dep["app"])
     store.update(dep_id, validation=result)
     if result["passed"]:
-        set_validated(dep["to_env"], True)
+        set_validated(dep["to_env"], dep["app"], True)
     store.set_status(dep_id, "ROLLED_BACK",
-                     f"Rollback approved by {approver}. {comment}".strip(), approver)
+                     f"Rollback approved by {approver}. {comment}".strip(), approver,
+                     detail={"log": log})
     store.add_event(dep_id, "ROLLED_BACK", llm.validation_summary(dep, result), VALIDATOR,
                     {"checks": result["checks"]})
     close(dep_id)

@@ -1,0 +1,8 @@
+{
+  "app": "sales-marts-dbt",
+  "target": "dev",
+  "threads": 4,
+  "dependencies": [
+    "dbt-bigquery"
+  ]
+}

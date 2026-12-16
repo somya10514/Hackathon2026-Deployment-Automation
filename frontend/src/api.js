@@ -13,8 +13,8 @@ async function call(method, url, body) {
 }
 
 export const api = {
-  environments: () => call('GET', '/environments'),
-  versions: () => call('GET', '/versions'),
+  pipeline: () => call('GET', '/pipeline'),
+  apps: () => call('GET', '/apps'),
   deployments: () => call('GET', '/deployments'),
   deployment: (id) => call('GET', `/deployments/${id}`),
   submit: (body) => call('POST', '/deployments', body),

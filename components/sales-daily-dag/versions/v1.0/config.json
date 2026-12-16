@@ -1,0 +1,8 @@
+{
+  "app": "sales-daily-dag",
+  "schedule": "0 6 * * *",
+  "retries": 2,
+  "dependencies": [
+    "apache-airflow-providers-google"
+  ]
+}

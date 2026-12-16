@@ -1,0 +1,11 @@
+{
+  "app": "orders-api",
+  "log_level": "DEBUG",
+  "timeout_seconds": 60,
+  "db_pool_size": 20,
+  "dependencies": [
+    "flask",
+    "requests",
+    "pydantic"
+  ]
+}

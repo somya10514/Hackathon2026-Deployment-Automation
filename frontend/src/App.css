@@ -47,7 +47,7 @@ tr.click:hover { background: #faf5ff; }
 .ai .label { font-size: 11px; font-weight: 700; color: var(--brand); text-transform: uppercase; margin-bottom: 4px; }
 
 .timeline { list-style: none; padding: 0; margin: 0; }
-.timeline li { display: grid; grid-template-columns: 150px 170px 80px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.timeline > li { display: grid; grid-template-columns: 150px 170px 80px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
 
 form.new { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 form.new label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); }
@@ -61,7 +61,7 @@ form.new .wide { grid-column: 1 / -1; }
 @media (max-width: 760px) {
   .pipeline { grid-template-columns: repeat(2, 1fr); }
   form.new { grid-template-columns: 1fr; }
-  .timeline li { grid-template-columns: 1fr; }
+  .timeline > li { grid-template-columns: 1fr; }
 }
 
 /* --- agents, checks, live progress --- */
@@ -78,7 +78,8 @@ form.new .wide { grid-column: 1 / -1; }
 .chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; align-self: start; width: fit-content; }
 .chip.agent { background: #ede9fe; color: var(--brand); }
 .chip.human { background: #e0f2fe; color: #0369a1; }
-.timeline li { grid-template-columns: 140px 150px 140px 1fr; }
+.timeline > li { grid-template-columns: 140px 150px 140px 1fr; }
+.steps li { display: block; border: none; padding: 1px 0; font-family: ui-monospace, Consolas, monospace; font-size: 12px; word-break: break-all; }
 .steps { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
 .progress { display: flex; align-items: center; gap: 10px; background: #f5f3ff; border: 1px solid #ddd6fe; color: var(--brand);
   padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
@@ -87,3 +88,14 @@ form.new .wide { grid-column: 1 / -1; }
 @media (max-width: 760px) { .two { grid-template-columns: 1fr; } .checklist li { grid-template-columns: 22px 1fr; } .checklist .cdetail { grid-column: 2; } }
 
 a.btn { text-decoration: none; color: inherit; display: inline-block; }
+
+/* --- component types and the component matrix --- */
+.type-badge { display: inline-block; font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 4px; background: #e5e7eb; color: #374151; }
+.type-badge.cloudrun-service { background: #dbeafe; color: #1d4ed8; }
+.type-badge.airflow-dag { background: #dcfce7; color: #166534; }
+.type-badge.dbt-models { background: #ffedd5; color: #c2410c; }
+table.matrix th, table.matrix td { vertical-align: top; }
+table.matrix .cell { min-width: 120px; }
+table.matrix .cell .ver { font-size: 18px; font-weight: 700; margin-bottom: 4px; }
+table.matrix .empty-cell { color: var(--muted); }
+.timeline .badge { align-self: start; width: fit-content; }

@@ -214,9 +214,12 @@ def readiness_summary(request, result):
     return _ai_summary("Readiness Agent", {"request": request, "checks": result["checks"]}, fallback)
 
 
-def approval_summary(request, risk, current_version, overrides=None):
-    lines = [f"Change: {request['app']} {current_version or 'nothing'} -> {request['version']} "
+def approval_summary(request, risk, current_version, overrides=None, deploy_plan=None):
+    lines = [f"Component: {request['app']} ({request.get('component_type') or 'unknown type'}).",
+             f"Change: {current_version or 'nothing'} -> {request['version']} "
              f"in {request['to_env'].upper()}."]
+    if deploy_plan:
+        lines.append(f"How: {deploy_plan}")
     cc = request.get("config_changes") or []
     lines.append("Config changes: " + (", ".join(cc) if cc else "none") + ".")
     deps = request.get("dependencies") or []

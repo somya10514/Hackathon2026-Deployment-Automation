@@ -1,6 +1,0 @@
-{
-  "app": "sample-app",
-  "log_level": "INFO",
-  "timeout_seconds": 30,
-  "dependencies": ["flask"]
-}

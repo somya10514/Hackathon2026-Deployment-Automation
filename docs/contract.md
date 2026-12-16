@@ -1,4 +1,4 @@
-# C6 Deployment Request Contract
+﻿# C6 Deployment Request Contract
 
 This is the agreement every module follows. **Do not change it without telling the team.**
 
@@ -12,8 +12,8 @@ Every other deployment is a promotion from the previous environment.
 | Field | Type | Meaning |
 |---|---|---|
 | `id` | integer | Assigned by the store |
-| `app` | text | Application name (sample: `sample-app`) |
-| `version` | text | e.g. `v1.1` (must exist in `sample-app/versions/`) |
+| `app` | text | Application name (a component registered in `apps/`, e.g. `orders-api`) |
+| `version` | text | e.g. `v1.1` (must exist in `components/<app>/versions/`) |
 | `from_env` | text | `build`, `dev`, `qa`, `uat` |
 | `to_env` | text | `dev`, `qa`, `uat`, `prod` |
 | `config_changes` | list of text | Human-readable config changes in this release |
@@ -51,6 +51,7 @@ REQUESTED
 | Area | Owner | Files |
 |---|---|---|
 | Orchestrator, AI, readiness | Python dev | `backend/orchestrator.py`, `llm.py`, `readiness.py` |
-| Sample app, deploy, rollback | Talend dev | `sample-app/`, `backend/deploy.py`, `backend/rollback.py` |
+| Sample app, deploy, rollback | Talend dev | `components/`, `apps/`, `backend/deploy.py`, `backend/rollback.py`, `backend/adapters.py` |
 | Smoke and stability checks, scenarios | Tester | `backend/validation.py`, `docs/test-scenarios.md` |
 | Store and history | DBA | `backend/store.py`, `data/` |
+

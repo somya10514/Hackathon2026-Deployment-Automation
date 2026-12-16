@@ -1,0 +1,28 @@
+{
+  "name": "orders-api",
+  "component_type": "cloudrun-service",
+  "description": "Orders REST service on Cloud Run (invented example)",
+  "owner": "sales-platform-team",
+  "deploy": {
+    "adapter": "github_actions_dry_run",
+    "repo": "example-org/example-gcp-pipelines",
+    "ref": "main",
+    "workflow": "cd-cloudrun-deploy.yml",
+    "inputs": {
+      "service": "orders-api"
+    }
+  },
+  "readiness": {
+    "required_config_keys": [
+      "app",
+      "log_level",
+      "timeout_seconds",
+      "dependencies"
+    ],
+    "approved_dependencies": [
+      "flask",
+      "requests",
+      "pydantic"
+    ]
+  }
+}

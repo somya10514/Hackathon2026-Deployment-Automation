@@ -5,7 +5,5 @@ __pycache__/
 *.db
 
 # Generated at runtime by the deploy scripts
-environments/*/current/
-environments/*/previous/
-environments/*/state.json
+environments/*/*/
 reports/

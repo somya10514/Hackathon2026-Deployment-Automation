@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Badge from './Badge'
 import Checks from './Checks'
+import TypeBadge from './TypeBadge'
 
 export const needsHuman = (d) =>
   d.status === 'AWAITING_APPROVAL' || d.status === 'ROLLBACK_PROPOSED' ||
@@ -19,7 +20,8 @@ function Item({ dep, onAct, busy }) {
       <div className="head">
         <div>
           <strong>#{dep.id} {dep.app} {dep.version}</strong>{' '}
-          <span className="muted">{dep.from_env} &rarr; {dep.to_env}</span>
+          <span className="muted">{dep.from_env} &rarr; {dep.to_env}</span>{' '}
+          <TypeBadge type={dep.component_type} />
         </div>
         <div>
           <Badge value={dep.status} /> {dep.risk_level && !rollback && <Badge value={dep.risk_level} />}

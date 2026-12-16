@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Badge from './Badge'
 import Checks from './Checks'
+import TypeBadge from './TypeBadge'
 
 function Event({ e }) {
   const isAgent = e.actor.endsWith('Agent')
@@ -30,7 +31,10 @@ export default function Detail({ id, onBack, refreshKey }) {
       <button className="back" onClick={onBack}>&larr; Back to history</button>
       <div className="card">
         <div className="approval"><div className="head">
-          <h2 style={{ margin: 0 }}>#{dep.id} {dep.app} {dep.version}: {dep.from_env} &rarr; {dep.to_env}</h2>
+          <h2 style={{ margin: 0 }}>
+            #{dep.id} {dep.app} {dep.version}: {dep.from_env} &rarr; {dep.to_env}{' '}
+            <TypeBadge type={dep.component_type} />
+          </h2>
           <div><Badge value={dep.status} /> {dep.risk_level && <Badge value={dep.risk_level} />}</div>
         </div></div>
         {dep.deployment_summary && (

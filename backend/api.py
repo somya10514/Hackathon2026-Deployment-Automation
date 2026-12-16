@@ -12,10 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
+import manifests
 import orchestrator as o
 import store
-from config import ENV_ORDER, VERSIONS_DIR
-from deploy import deploy, get_state, reset_environments, set_validated
+from adapters import get_adapter
+from config import ENV_ORDER
+from deploy import get_state, reset_environments, set_validated
 
 app = FastAPI(title="C6 Deployment Automation API")
 app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
@@ -61,14 +63,27 @@ def _workflow(fn, *args):
         raise HTTPException(500, f"{type(e).__name__}: {e}")
 
 
-@app.get("/api/environments")
-def environments():
-    return [{"env": e, **get_state(e)} for e in ENV_ORDER]
+@app.get("/api/pipeline")
+def pipeline():
+    """One row per component, one cell per environment."""
+    return [{"app": name, "component_type": m["component_type"], "description": m.get("description", ""),
+             "envs": [{"env": e, **get_state(e, name)} for e in ENV_ORDER]}
+            for name, m in manifests.load_all().items()]
 
 
-@app.get("/api/versions")
-def versions():
-    return sorted(p.name for p in VERSIONS_DIR.iterdir() if p.is_dir())
+@app.get("/api/apps")
+def apps():
+    out = []
+    for name, m in manifests.load_all().items():
+        out.append({
+            "name": name, "component_type": m["component_type"], "description": m.get("description", ""),
+            "owner": m.get("owner"), "adapter": m.get("deploy", {}).get("adapter"),
+            "workflow": m.get("deploy", {}).get("workflow"),
+            "versions": [{"version": v,
+                          "dependencies": manifests.version_config(name, v).get("dependencies", [])}
+                         for v in manifests.versions_for(name)],
+        })
+    return out
 
 
 @app.get("/api/deployments")
@@ -135,9 +150,10 @@ def report(dep_id: int):
 
 @app.post("/api/demo/reset")
 def demo_reset():
-    """Clear everything and put v1.0 (validated) into DEV as the starting point."""
+    """Clear everything and put v1.0 (validated) of every component into DEV."""
     store.init_db(reset=True)
     reset_environments()
-    deploy("dev", "v1.0")
-    set_validated("dev", True)
+    for name, m in manifests.load_all().items():
+        get_adapter(m).deploy(m, "dev", "v1.0", [])
+        set_validated("dev", name, True)
     return {"ok": True}
