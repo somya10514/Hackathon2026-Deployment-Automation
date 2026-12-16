@@ -1,38 +1,110 @@
 """The only file that talks to the LLM (Python dev owns this file).
 
-Right now Amethyst is MOCKED with simple rules, so everything runs without access.
-When you have the Amethyst details, set AMETHYST_URL and AMETHYST_API_KEY in your
-.env / environment and adjust `_call_amethyst` to Amethyst's real request format.
-If the call fails, the code falls back to the rule-based answer.
+Without Amethyst settings, simple rules answer instead, so everything still runs.
+Configure Amethyst in the .env file at the project root (see .env.example).
+Check the connection with:  python backend/test_llm.py
 """
 import json
 import os
+import re
+from pathlib import Path
 
 import requests
 
+
+def _load_env():
+    """Tiny .env loader (KEY=value per line) so we need no extra package."""
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_env()
+
 AMETHYST_URL = os.getenv("AMETHYST_URL")
 AMETHYST_API_KEY = os.getenv("AMETHYST_API_KEY")
+AMETHYST_MODEL = os.getenv("AMETHYST_MODEL", "")
+# How to send the key: header name and optional prefix (e.g. "Authorization" + "Bearer",
+# or "api-key" with an empty prefix).
+AUTH_HEADER = os.getenv("AMETHYST_AUTH_HEADER", "Authorization")
+AUTH_PREFIX = os.getenv("AMETHYST_AUTH_PREFIX", "Bearer")
+# "chat" = {"messages":[{"role":"user","content":...}]}  (OpenAI-style, most common)
+# "prompt" = {"prompt": ...}
+REQUEST_FORMAT = os.getenv("AMETHYST_REQUEST_FORMAT", "chat")
+TIMEOUT = int(os.getenv("AMETHYST_TIMEOUT", "30"))
+# Corporate networks sometimes need a CA bundle path, or "false" to skip (not advised).
+VERIFY = os.getenv("AMETHYST_VERIFY_SSL", "true")
+
+
+def _build_payload(prompt):
+    if REQUEST_FORMAT == "prompt":
+        payload = {"prompt": prompt}
+    else:
+        payload = {"messages": [{"role": "user", "content": prompt}]}
+    if AMETHYST_MODEL:
+        payload["model"] = AMETHYST_MODEL
+    return payload
+
+
+def _extract_text(data):
+    """Find the answer text in the common response shapes."""
+    if isinstance(data, dict):
+        if data.get("choices"):  # OpenAI-style
+            ch = data["choices"][0]
+            return (ch.get("message") or {}).get("content") or ch.get("text")
+        if isinstance(data.get("content"), list) and data["content"]:  # Anthropic-style
+            return data["content"][0].get("text")
+        for key in ("text", "response", "output", "answer", "result", "content"):
+            if isinstance(data.get(key), str):
+                return data[key]
+    raise ValueError(f"Unrecognised response shape: {str(data)[:200]}")
 
 
 def _call_amethyst(prompt):
-    # TODO: adapt to Amethyst's real request/response format.
-    resp = requests.post(
-        AMETHYST_URL,
-        headers={"Authorization": f"Bearer {AMETHYST_API_KEY}"},
-        json={"prompt": prompt},
-        timeout=30,
-    )
+    headers = {"Content-Type": "application/json",
+               AUTH_HEADER: f"{AUTH_PREFIX} {AMETHYST_API_KEY}".strip()}
+    verify = False if VERIFY.lower() == "false" else (True if VERIFY.lower() == "true" else VERIFY)
+    resp = requests.post(AMETHYST_URL, headers=headers, json=_build_payload(prompt),
+                         timeout=TIMEOUT, verify=verify)
     resp.raise_for_status()
-    return resp.json()["text"]
+    return _extract_text(resp.json())
+
+
+def _parse_json(text):
+    """Parse JSON from a model reply, tolerating ```json fences and extra words."""
+    text = re.sub(r"^```(?:json)?|```$", "", text.strip(), flags=re.MULTILINE).strip()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if match:
+            return json.loads(match.group(0))
+        raise
+
+
+def last_error():
+    return _last_error
+
+
+_last_error = None
 
 
 def ask_llm(prompt):
     """Return the model's text, or None if Amethyst is not configured / fails."""
+    global _last_error
     if not (AMETHYST_URL and AMETHYST_API_KEY):
+        _last_error = "AMETHYST_URL / AMETHYST_API_KEY not set"
         return None
     try:
+        _last_error = None
         return _call_amethyst(prompt)
-    except Exception:
+    except Exception as e:
+        _last_error = f"{type(e).__name__}: {e}"
         return None
 
 
@@ -72,7 +144,7 @@ def assess_risk(request, history):
     text = ask_llm(prompt)
     if text:
         try:
-            data = json.loads(text)
+            data = _parse_json(text)
             if data.get("risk_level") in ("LOW", "MEDIUM", "HIGH") and data.get("summary"):
                 return data
         except Exception:
@@ -97,7 +169,7 @@ def recommend_rollback(request, smoke_result):
     text = ask_llm(prompt)
     if text:
         try:
-            data = json.loads(text)
+            data = _parse_json(text)
             if isinstance(data.get("rollback"), bool) and data.get("reason"):
                 return data
         except Exception:

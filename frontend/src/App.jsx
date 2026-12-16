@@ -1,122 +1,94 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useCallback, useEffect, useState } from 'react'
 import './App.css'
+import { api } from './api'
+import Approvals from './components/Approvals'
+import Detail from './components/Detail'
+import History from './components/History'
+import NewDeployment from './components/NewDeployment'
+import Pipeline from './components/Pipeline'
 
-function App() {
-  const [count, setCount] = useState(0)
+export default function App() {
+  const [tab, setTab] = useState('pipeline')
+  const [envs, setEnvs] = useState([])
+  const [deployments, setDeployments] = useState([])
+  const [openId, setOpenId] = useState(null)
+  const [approver, setApprover] = useState('boss')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [tick, setTick] = useState(0)
+
+  const refresh = useCallback(async () => {
+    try {
+      const [e, d] = await Promise.all([api.environments(), api.deployments()])
+      setEnvs(e); setDeployments(d); setTick((t) => t + 1)
+    } catch (err) { setError('Cannot reach the API. Is the backend running? ' + err.message) }
+  }, [])
+
+  useEffect(() => {
+    refresh()
+    const t = setInterval(refresh, 4000)
+    return () => clearInterval(t)
+  }, [refresh])
+
+  async function act(kind, id, comment) {
+    setBusy(true); setError('')
+    try {
+      if (kind === 'approveAndRun') {
+        await api.approve(id, approver, comment)
+        await api.run(id) // deploys and runs the smoke checks
+      } else if (kind === 'reject') await api.reject(id, approver, comment)
+      else if (kind === 'approveRollback') await api.approveRollback(id, approver, comment)
+      await refresh()
+    } catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
+  async function reset() {
+    if (!confirm('Reset the demo? This clears all deployments and puts v1.0 in DEV.')) return
+    setBusy(true)
+    try { await api.reset(); setOpenId(null); await refresh() }
+    catch (err) { setError(err.message) } finally { setBusy(false) }
+  }
+
+  const pending = deployments.filter(
+    (d) => d.status === 'AWAITING_APPROVAL' || d.status === 'ROLLBACK_PROPOSED').length
+
+  const tabs = [
+    ['pipeline', 'Pipeline'], ['approvals', 'Approvals'], ['new', 'New deployment'], ['history', 'History'],
+  ]
 
   return (
-    <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
-        </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
-        </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+    <div className="app">
+      <div className="topbar">
+        <h1>Deployment Control Tower</h1>
+        <label>Signed in as
+          <input value={approver} onChange={(e) => setApprover(e.target.value)} />
+        </label>
+        <button className="btn" onClick={reset} disabled={busy}>Reset demo</button>
+      </div>
 
-      <div className="ticks"></div>
+      <div className="tabs">
+        {tabs.map(([key, label]) => (
+          <button key={key} className={`tab ${tab === key ? 'active' : ''}`}
+                  onClick={() => { setTab(key); setOpenId(null) }}>
+            {label}{key === 'approvals' && pending > 0 && <span className="count">{pending}</span>}
+          </button>
+        ))}
+      </div>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
-        </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
+      {error && <div className="error">{error}</div>}
 
-      <div className="ticks"></div>
-      <section id="spacer"></section>
-    </>
+      {tab === 'pipeline' && <Pipeline envs={envs} />}
+      {tab === 'approvals' && <Approvals deployments={deployments} onAct={act} busy={busy} />}
+      {tab === 'new' && (
+        <NewDeployment busy={busy} setBusy={setBusy} setError={setError}
+          onCreated={async (dep) => {
+            await refresh()
+            if (dep.status === 'NOT_READY') { setOpenId(dep.id); setTab('history') } else setTab('approvals')
+          }} />
+      )}
+      {tab === 'history' && (openId
+        ? <Detail id={openId} refreshKey={tick} onBack={() => setOpenId(null)} />
+        : <History deployments={deployments} onOpen={setOpenId} />)}
+    </div>
   )
 }
-
-export default App
