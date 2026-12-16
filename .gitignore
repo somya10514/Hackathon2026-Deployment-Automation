@@ -3,3 +3,9 @@ node_modules/
 __pycache__/
 .env
 *.db
+
+# Generated at runtime by the deploy scripts
+environments/*/current/
+environments/*/previous/
+environments/*/state.json
+reports/
