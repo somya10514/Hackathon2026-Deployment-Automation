@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import './App.css'
 import { api } from './api'
-import Approvals from './components/Approvals'
+import Approvals, { needsHuman } from './components/Approvals'
 import Detail from './components/Detail'
 import History from './components/History'
 import NewDeployment from './components/NewDeployment'
@@ -24,20 +24,25 @@ export default function App() {
     } catch (err) { setError('Cannot reach the API. Is the backend running? ' + err.message) }
   }, [])
 
+  // Poll faster while something is deploying so the user can monitor execution
+  const running = deployments.filter((d) => d.status === 'DEPLOYING' || d.status === 'VALIDATING')
+
   useEffect(() => {
     refresh()
-    const t = setInterval(refresh, 4000)
+    const t = setInterval(refresh, running.length ? 1000 : 4000)
     return () => clearInterval(t)
-  }, [refresh])
+  }, [refresh, running.length])
 
   async function act(kind, id, comment) {
     setBusy(true); setError('')
     try {
       if (kind === 'approveAndRun') {
         await api.approve(id, approver, comment)
-        await api.run(id) // deploys and runs the smoke checks
+        await api.run(id) // starts the deployment in the background
       } else if (kind === 'reject') await api.reject(id, approver, comment)
       else if (kind === 'approveRollback') await api.approveRollback(id, approver, comment)
+      else if (kind === 'override') await api.reviewExceptions(id, approver, 'override', comment)
+      else if (kind === 'rejectException') await api.reviewExceptions(id, approver, 'reject', comment)
       await refresh()
     } catch (err) { setError(err.message) } finally { setBusy(false) }
   }
@@ -49,8 +54,7 @@ export default function App() {
     catch (err) { setError(err.message) } finally { setBusy(false) }
   }
 
-  const pending = deployments.filter(
-    (d) => d.status === 'AWAITING_APPROVAL' || d.status === 'ROLLBACK_PROPOSED').length
+  const pending = deployments.filter(needsHuman).length
 
   const tabs = [
     ['pipeline', 'Pipeline'], ['approvals', 'Approvals'], ['new', 'New deployment'], ['history', 'History'],
@@ -77,13 +81,25 @@ export default function App() {
 
       {error && <div className="error">{error}</div>}
 
+      {running.map((d) => (
+        <div className="progress" key={d.id}>
+          <span className="spinner" />
+          <span>
+            #{d.id} {d.version} &rarr; {d.to_env.toUpperCase()}:{' '}
+            <strong>{d.status === 'DEPLOYING' ? 'Deployment Agent is deploying...' : 'Validation Agent is running checks...'}</strong>
+          </span>
+        </div>
+      ))}
+
       {tab === 'pipeline' && <Pipeline envs={envs} />}
       {tab === 'approvals' && <Approvals deployments={deployments} onAct={act} busy={busy} />}
       {tab === 'new' && (
         <NewDeployment busy={busy} setBusy={setBusy} setError={setError}
           onCreated={async (dep) => {
             await refresh()
-            if (dep.status === 'NOT_READY') { setOpenId(dep.id); setTab('history') } else setTab('approvals')
+            // Blocking problems can't be overridden, so show the reasons; otherwise a human decides
+            if (dep.status === 'NOT_READY' && !dep.readiness?.can_override) { setOpenId(dep.id); setTab('history') }
+            else setTab('approvals')
           }} />
       )}
       {tab === 'history' && (openId

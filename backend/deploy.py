@@ -33,8 +33,12 @@ def set_validated(env, value):
     save_state(env, state)
 
 
-def deploy(env, version):
-    """Copy `version` into the environment. Keeps the old one for rollback."""
+def deploy(env, version, log=None):
+    """Copy `version` into the environment. Keeps the old one for rollback.
+
+    `log` (optional list) receives human-readable step descriptions.
+    """
+    log = log if log is not None else []
     if env not in ENV_ORDER:
         raise ValueError(f"Unknown environment: {env}")
     src = VERSIONS_DIR / version
@@ -51,11 +55,14 @@ def deploy(env, version):
             shutil.rmtree(previous)
         shutil.move(str(current), str(previous))
         state["previous_version"] = state["current_version"]
+        log.append(f"Kept {state['previous_version']} as the rollback target")
 
     shutil.copytree(src, current)
+    log.append(f"Copied {version} into {env.upper()}")
     state["current_version"] = version
     state["validated"] = False  # must pass smoke tests again
     save_state(env, state)
+    log.append(f"Recorded {version} as the running version of {env.upper()}")
     return state
 
 

@@ -21,6 +21,8 @@ export const api = {
   approve: (id, approver, comment) => call('POST', `/deployments/${id}/approve`, { approver, comment }),
   reject: (id, approver, comment) => call('POST', `/deployments/${id}/reject`, { approver, comment }),
   run: (id) => call('POST', `/deployments/${id}/run`),
+  reviewExceptions: (id, reviewer, decision, reason) =>
+    call('POST', `/deployments/${id}/review-exceptions`, { reviewer, decision, reason }),
   approveRollback: (id, approver, comment) =>
     call('POST', `/deployments/${id}/approve-rollback`, { approver, comment }),
   reset: () => call('POST', '/demo/reset'),

@@ -63,3 +63,27 @@ form.new .wide { grid-column: 1 / -1; }
   form.new { grid-template-columns: 1fr; }
   .timeline li { grid-template-columns: 1fr; }
 }
+
+/* --- agents, checks, live progress --- */
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 14px; }
+.two .card + .card { margin-top: 0; }
+.ai.warn { background: #fffbeb; border-left-color: var(--warn); }
+.ai.warn .label { color: var(--warn); }
+.label-sm { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; }
+.checklist { list-style: none; padding: 0; margin: 6px 0 0; font-size: 14px; }
+.checklist li { display: grid; grid-template-columns: 22px 230px 1fr; gap: 6px; padding: 4px 0; border-bottom: 1px solid var(--border); }
+.checklist li.pass .mark { color: var(--ok); font-weight: 700; }
+.checklist li.fail .mark { color: var(--bad); font-weight: 700; }
+.checklist li.fail .cname { color: var(--bad); }
+.chip { font-size: 12px; padding: 2px 8px; border-radius: 10px; align-self: start; width: fit-content; }
+.chip.agent { background: #ede9fe; color: var(--brand); }
+.chip.human { background: #e0f2fe; color: #0369a1; }
+.timeline li { grid-template-columns: 140px 150px 140px 1fr; }
+.steps { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.progress { display: flex; align-items: center; gap: 10px; background: #f5f3ff; border: 1px solid #ddd6fe; color: var(--brand);
+  padding: 10px 14px; border-radius: 8px; margin-bottom: 14px; font-size: 14px; }
+.spinner { width: 14px; height: 14px; border: 2px solid #ddd6fe; border-top-color: var(--brand); border-radius: 50%; animation: spin 0.8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (max-width: 760px) { .two { grid-template-columns: 1fr; } .checklist li { grid-template-columns: 22px 1fr; } .checklist .cdetail { grid-column: 2; } }
+
+a.btn { text-decoration: none; color: inherit; display: inline-block; }

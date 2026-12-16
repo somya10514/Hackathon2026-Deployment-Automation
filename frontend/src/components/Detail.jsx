@@ -1,6 +1,23 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Badge from './Badge'
+import Checks from './Checks'
+
+function Event({ e }) {
+  const isAgent = e.actor.endsWith('Agent')
+  const log = e.detail?.log
+  return (
+    <li>
+      <span className="muted">{e.ts.replace('T', ' ')}</span>
+      <Badge value={e.status} />
+      <span className={isAgent ? 'chip agent' : 'chip human'}>{e.actor}</span>
+      <span>
+        {e.message}
+        {log && <ul className="steps">{log.map((l, i) => <li key={i}>{l}</li>)}</ul>}
+      </span>
+    </li>
+  )
+}
 
 export default function Detail({ id, onBack, refreshKey }) {
   const [dep, setDep] = useState(null)
@@ -14,10 +31,13 @@ export default function Detail({ id, onBack, refreshKey }) {
       <div className="card">
         <div className="approval"><div className="head">
           <h2 style={{ margin: 0 }}>#{dep.id} {dep.app} {dep.version}: {dep.from_env} &rarr; {dep.to_env}</h2>
-          <div><Badge value={dep.status} /> <Badge value={dep.risk_level} /></div>
+          <div><Badge value={dep.status} /> {dep.risk_level && <Badge value={dep.risk_level} />}</div>
         </div></div>
-        {dep.risk_summary && (
-          <div className="ai"><div className="label">AI risk assessment</div>{dep.risk_summary}</div>
+        {dep.deployment_summary && (
+          <div className="ai">
+            <div className="label">Approval Agent: deployment summary</div>
+            <div style={{ whiteSpace: 'pre-line' }}>{dep.deployment_summary}</div>
+          </div>
         )}
         <p className="muted">
           Approver: {dep.approver || 'n/a'}
@@ -28,17 +48,23 @@ export default function Detail({ id, onBack, refreshKey }) {
         )}
       </div>
 
+      <div className="two">
+        <div className="card">
+          <h2>Readiness checks</h2>
+          <Checks checks={dep.readiness?.checks} />
+          {!dep.readiness && <p className="muted">Not run.</p>}
+        </div>
+        <div className="card">
+          <h2>Post-deployment checks</h2>
+          <Checks checks={dep.validation?.checks} />
+          {!dep.validation && <p className="muted">Not run yet.</p>}
+        </div>
+      </div>
+
       <div className="card">
         <h2>Audit trail</h2>
         <ul className="timeline">
-          {dep.events.map((e) => (
-            <li key={e.id}>
-              <span className="muted">{e.ts.replace('T', ' ')}</span>
-              <Badge value={e.status} />
-              <span className="muted">{e.actor}</span>
-              <span>{e.message}</span>
-            </li>
-          ))}
+          {dep.events.map((e) => <Event key={e.id} e={e} />)}
         </ul>
       </div>
     </div>

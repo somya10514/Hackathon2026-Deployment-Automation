@@ -7,7 +7,7 @@ Interactive docs: http://127.0.0.1:8000/docs
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from fastapi import FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -100,8 +100,22 @@ def reject(dep_id: int, body: Decision):
 
 
 @app.post("/api/deployments/{dep_id}/run")
-def run(dep_id: int):
-    _workflow(o.run_deployment, dep_id)
+def run(dep_id: int, background: BackgroundTasks):
+    """Starts the deployment and returns at once; the dashboard polls for progress."""
+    _workflow(o.begin_deployment, dep_id)  # enforces the approval gate
+    background.add_task(o.execute_deployment, dep_id)
+    return _detail(dep_id)
+
+
+class ExceptionReview(BaseModel):
+    reviewer: str = "reviewer"
+    decision: str  # "override" or "reject"
+    reason: str = ""
+
+
+@app.post("/api/deployments/{dep_id}/review-exceptions")
+def review_exceptions(dep_id: int, body: ExceptionReview):
+    _workflow(o.review_exceptions, dep_id, body.reviewer, body.decision, body.reason)
     return _detail(dep_id)
 
 

@@ -9,7 +9,12 @@ from datetime import datetime
 
 from config import DB_PATH
 
-JSON_FIELDS = ("config_changes", "dependencies", "test_results")
+JSON_FIELDS = ("config_changes", "dependencies", "test_results", "readiness", "validation")
+# Columns added after the first version; added automatically to older databases.
+EXTRA_COLUMNS = {
+    "deployments": ["deployment_summary TEXT", "readiness TEXT", "validation TEXT"],
+    "events": ["detail TEXT"],
+}
 
 
 def _conn():
@@ -38,6 +43,11 @@ def init_db(reset=False):
         c.execute("""CREATE TABLE IF NOT EXISTS events (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             deployment_id INTEGER, ts TEXT, status TEXT, message TEXT, actor TEXT)""")
+        for table, cols in EXTRA_COLUMNS.items():
+            existing = {r["name"] for r in c.execute(f"PRAGMA table_info({table})")}
+            for col in cols:
+                if col.split()[0] not in existing:
+                    c.execute(f"ALTER TABLE {table} ADD COLUMN {col}")
 
 
 def _row(r):
@@ -45,7 +55,7 @@ def _row(r):
         return None
     d = dict(r)
     for f in JSON_FIELDS:
-        d[f] = json.loads(d[f]) if d[f] else None
+        d[f] = json.loads(d[f]) if d.get(f) else None
     return d
 
 
@@ -61,7 +71,7 @@ def create_request(app, version, from_env, to_env, config_changes=None,
              json.dumps(dependencies or []), json.dumps(test_results or {}),
              "REQUESTED", now, now))
         dep_id = cur.lastrowid
-    add_event(dep_id, "REQUESTED", "Deployment requested", "system")
+    add_event(dep_id, "REQUESTED", "Deployment requested", "Requester")
     return dep_id
 
 
@@ -86,18 +96,25 @@ def update(dep_id, **fields):
         c.execute(f"UPDATE deployments SET {cols} WHERE id=?", (*fields.values(), dep_id))
 
 
-def add_event(dep_id, status, message, actor="system"):
+def add_event(dep_id, status, message, actor="system", detail=None):
     with _conn() as c:
-        c.execute("INSERT INTO events (deployment_id, ts, status, message, actor) VALUES (?,?,?,?,?)",
-                  (dep_id, _now(), status, message, actor))
+        c.execute("INSERT INTO events (deployment_id, ts, status, message, actor, detail) "
+                  "VALUES (?,?,?,?,?,?)",
+                  (dep_id, _now(), status, message, actor,
+                   json.dumps(detail) if detail is not None else None))
 
 
 def get_events(dep_id):
     with _conn() as c:
         rows = c.execute("SELECT * FROM events WHERE deployment_id=? ORDER BY id", (dep_id,)).fetchall()
-    return [dict(r) for r in rows]
+    events = []
+    for r in rows:
+        e = dict(r)
+        e["detail"] = json.loads(e["detail"]) if e.get("detail") else None
+        events.append(e)
+    return events
 
 
-def set_status(dep_id, status, message, actor="system", **fields):
+def set_status(dep_id, status, message, actor="system", detail=None, **fields):
     update(dep_id, status=status, **fields)
-    add_event(dep_id, status, message, actor)
+    add_event(dep_id, status, message, actor, detail)

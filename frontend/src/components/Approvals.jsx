@@ -1,13 +1,18 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Badge from './Badge'
+import Checks from './Checks'
+
+export const needsHuman = (d) =>
+  d.status === 'AWAITING_APPROVAL' || d.status === 'ROLLBACK_PROPOSED' ||
+  (d.status === 'NOT_READY' && d.readiness?.can_override)
 
 function Item({ dep, onAct, busy }) {
   const [comment, setComment] = useState('')
   const rollback = dep.status === 'ROLLBACK_PROPOSED'
-  const aiText = rollback
-    ? [...dep.events].reverse().find((e) => e.status === 'ROLLBACK_PROPOSED')?.message
-    : dep.risk_summary
+  const exception = dep.status === 'NOT_READY'
+  const rollbackText = [...dep.events].reverse().find((e) => e.status === 'ROLLBACK_PROPOSED')?.message
+  const failedChecks = dep.readiness?.checks?.filter((c) => !c.passed) || []
 
   return (
     <div className="card approval">
@@ -17,23 +22,51 @@ function Item({ dep, onAct, busy }) {
           <span className="muted">{dep.from_env} &rarr; {dep.to_env}</span>
         </div>
         <div>
-          <Badge value={dep.status} /> {!rollback && <Badge value={dep.risk_level} />}
+          <Badge value={dep.status} /> {dep.risk_level && !rollback && <Badge value={dep.risk_level} />}
         </div>
       </div>
-      <div className="ai">
-        <div className="label">{rollback ? 'AI rollback recommendation' : 'AI risk assessment'}</div>
-        {aiText}
-      </div>
-      {dep.config_changes?.length > 0 && (
-        <p className="muted">Config changes: {dep.config_changes.join(', ')}</p>
+
+      {exception && (
+        <div className="ai warn">
+          <div className="label">Readiness Agent: exceptions need human review</div>
+          <Checks checks={failedChecks} />
+          <p className="muted">Override only if you know why. A reason is required and is saved in the audit trail.</p>
+        </div>
       )}
+
+      {rollback && (
+        <>
+          <div className="ai">
+            <div className="label">Closure Agent: rollback recommendation</div>
+            {rollbackText}
+          </div>
+          <Checks title="Post-deployment checks" checks={dep.validation?.checks} />
+        </>
+      )}
+
+      {!rollback && !exception && (
+        <div className="ai">
+          <div className="label">Approval Agent: deployment summary</div>
+          <div style={{ whiteSpace: 'pre-line' }}>{dep.deployment_summary || dep.risk_summary}</div>
+        </div>
+      )}
+
       <div className="actions">
-        <input placeholder="Comment (optional)" value={comment}
+        <input placeholder={exception ? 'Reason (required)' : 'Comment (optional)'} value={comment}
                onChange={(e) => setComment(e.target.value)} />
-        {rollback ? (
+        {rollback && (
           <button className="btn danger" disabled={busy}
                   onClick={() => onAct('approveRollback', dep.id, comment)}>Approve rollback</button>
-        ) : (
+        )}
+        {exception && (
+          <>
+            <button className="btn primary" disabled={busy || !comment.trim()}
+                    onClick={() => onAct('override', dep.id, comment)}>Override &amp; continue</button>
+            <button className="btn" disabled={busy || !comment.trim()}
+                    onClick={() => onAct('rejectException', dep.id, comment)}>Reject</button>
+          </>
+        )}
+        {!rollback && !exception && (
           <>
             <button className="btn ok" disabled={busy}
                     onClick={() => onAct('approveAndRun', dep.id, comment)}>Approve &amp; deploy</button>
@@ -46,17 +79,15 @@ function Item({ dep, onAct, busy }) {
   )
 }
 
-export default function Approvals({ deployments, onAct, busy }) {
-  const pending = deployments.filter(
-    (d) => d.status === 'AWAITING_APPROVAL' || d.status === 'ROLLBACK_PROPOSED')
-  if (!pending.length) return <div className="card empty">Nothing is waiting for approval.</div>
-
-  return pending.map((d) => <ItemWithEvents key={d.id} dep={d} onAct={onAct} busy={busy} />)
-}
-
-// The list endpoint has no events, so load them for the rollback text
+// The list endpoint has no events, so load the full record for each card
 function ItemWithEvents({ dep, onAct, busy }) {
   const [full, setFull] = useState({ ...dep, events: [] })
   useEffect(() => { api.deployment(dep.id).then(setFull) }, [dep.id, dep.status])
   return <Item dep={full} onAct={onAct} busy={busy} />
+}
+
+export default function Approvals({ deployments, onAct, busy }) {
+  const pending = deployments.filter(needsHuman)
+  if (!pending.length) return <div className="card empty">Nothing is waiting for a human decision.</div>
+  return pending.map((d) => <ItemWithEvents key={d.id} dep={d} onAct={onAct} busy={busy} />)
 }

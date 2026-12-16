@@ -108,8 +108,11 @@ def ask_llm(prompt):
         return None
 
 
-def _rule_based_risk(request, history):
+def _rule_based_risk(request, history, overrides=None):
     reasons, score = [], 0
+    if overrides:
+        score += 2
+        reasons.append(f"readiness exceptions were overridden by a human ({', '.join(overrides)})")
     if request["to_env"] == "prod":
         score += 2
         reasons.append("target is PROD")
@@ -128,9 +131,9 @@ def _rule_based_risk(request, history):
     return level, reasons
 
 
-def assess_risk(request, history):
+def assess_risk(request, history, overrides=None):
     """Return {"risk_level", "summary"} for the approval request."""
-    level, reasons = _rule_based_risk(request, history)
+    level, reasons = _rule_based_risk(request, history, overrides)
     fallback = {
         "risk_level": level,
         "summary": (f"{level} risk to deploy {request['app']} {request['version']} to "
@@ -140,6 +143,7 @@ def assess_risk(request, history):
     prompt = ("You are a deployment risk assessor. Reply ONLY with JSON "
               '{"risk_level":"LOW|MEDIUM|HIGH","summary":"..."}.\n'
               f"Request: {json.dumps(request, default=str)}\n"
+              f"Readiness exceptions overridden by a human: {overrides or 'none'}\n"
               f"Recent history of this app: {json.dumps(history[-5:], default=str)}")
     text = ask_llm(prompt)
     if text:
@@ -175,3 +179,80 @@ def recommend_rollback(request, smoke_result):
         except Exception:
             pass
     return fallback
+
+
+# ---------------------------------------------------------------------------
+# Plain-language summaries written by each stage's agent.
+# Each tries the LLM first and falls back to a rule-based sentence.
+# ---------------------------------------------------------------------------
+def _ai_summary(task, payload, fallback):
+    prompt = (f"You are the {task}. Reply ONLY with JSON "
+              '{"summary":"<2-3 plain-language sentences for a release manager>"}.\n'
+              f"Data: {json.dumps(payload, default=str)}")
+    text = ask_llm(prompt)
+    if text:
+        try:
+            data = _parse_json(text)
+            if isinstance(data.get("summary"), str) and data["summary"].strip():
+                return data["summary"].strip()
+        except Exception:
+            pass
+    return fallback
+
+
+def readiness_summary(request, result):
+    failed = [c for c in result["checks"] if not c["passed"]]
+    if not failed:
+        fallback = (f"All {len(result['checks'])} readiness checks passed for "
+                    f"{request['app']} {request['version']} -> {request['to_env'].upper()}.")
+    else:
+        names = "; ".join(f"{c['name']} ({c['detail']})" for c in failed)
+        tail = ("A human can review these exceptions and override them with a reason."
+                if result["can_override"] else
+                "At least one is a blocking issue that must be fixed first.")
+        fallback = f"{len(failed)} of {len(result['checks'])} readiness checks failed: {names}. {tail}"
+    return _ai_summary("Readiness Agent", {"request": request, "checks": result["checks"]}, fallback)
+
+
+def approval_summary(request, risk, current_version, overrides=None):
+    lines = [f"Change: {request['app']} {current_version or 'nothing'} -> {request['version']} "
+             f"in {request['to_env'].upper()}."]
+    cc = request.get("config_changes") or []
+    lines.append("Config changes: " + (", ".join(cc) if cc else "none") + ".")
+    deps = request.get("dependencies") or []
+    lines.append("Dependencies: " + (", ".join(deps) if deps else "none") + ".")
+    lines.append(f"Risk: {risk['risk_level']}. " + risk["summary"])
+    lines.append(f"Rollback target if checks fail: {current_version}." if current_version
+                 else "No previous version exists in this environment, so rollback is not possible.")
+    if overrides:
+        lines.append("Note: readiness exceptions were overridden by a human: " + ", ".join(overrides) + ".")
+    fallback = "\n".join(lines)
+    return _ai_summary("Approval Agent",
+                       {"request": request, "risk": risk, "current_version": current_version,
+                        "overrides": overrides}, fallback)
+
+
+def validation_summary(request, result):
+    failed = [c for c in result["checks"] if not c["passed"]]
+    if failed:
+        fallback = (f"{len(failed)} of {len(result['checks'])} post-deployment checks failed: "
+                    + "; ".join(f"{c['name']} ({c['detail']})" for c in failed) + ".")
+    else:
+        fallback = (f"All {len(result['checks'])} post-deployment checks passed "
+                    f"in {request['to_env'].upper()}.")
+    return _ai_summary("Validation Agent", {"request": request, "result": result}, fallback)
+
+
+def closure_summary(dep, events):
+    final = dep["status"]
+    if final == "ROLLED_BACK":
+        fallback = (f"{dep['version']} failed validation in {dep['to_env'].upper()} and was rolled "
+                    f"back after human approval. The environment was re-checked.")
+    elif final == "REJECTED":
+        fallback = f"Deployment of {dep['version']} was rejected by {dep['approver'] or 'a human'}; nothing changed."
+    elif final == "SUCCESS":
+        fallback = f"{dep['version']} was deployed to {dep['to_env'].upper()} and passed all checks."
+    else:
+        fallback = f"Deployment closed with status {final}."
+    return _ai_summary("Closure Agent",
+                       {"deployment": dep, "timeline": [e["message"] for e in events]}, fallback)

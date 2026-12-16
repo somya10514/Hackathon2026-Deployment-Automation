@@ -34,6 +34,23 @@ def main():
     dep = show("", d)
     print("     reasons:", store.get_events(d)[-1]["message"])
     assert dep["status"] == "NOT_READY"
+    try:
+        o.review_exceptions(d, "boss", "override", "just ship it")
+        raise SystemExit("ERROR: a blocking issue was overridden!")
+    except o.WorkflowError as e:
+        print("     cannot override:", e)
+
+    step("Scenario 1b: EXCEPTION REVIEW (v1.0 -> qa not validated, human overrides)")
+    deploy("dev", "v1.1")  # running in dev but NOT validated yet
+    d = o.submit(APP, "v1.1", "dev", "qa", [], ["flask", "requests"], {"unit": "passed"})
+    dep = show("", d)
+    assert dep["status"] == "NOT_READY" and dep["readiness"]["can_override"]
+    o.review_exceptions(d, "boss", "override", "Validated manually by QA team")
+    dep = show("", d)
+    assert dep["status"] == "AWAITING_APPROVAL" and dep["risk_level"] != "LOW"
+    o.reject(d, "boss", "Changed my mind")
+    deploy("dev", "v1.0")  # restore the baseline for the next scenarios
+    set_validated("dev", True)
 
     step("Scenario 2: REJECTED (v1.1 -> dev)")
     d = o.submit(APP, "v1.1", "build", "dev", ["log_level INFO->DEBUG"], ["flask", "requests"],
